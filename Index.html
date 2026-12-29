@@ -1,0 +1,2200 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>南崗國中 考科補考系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
+    .ans-grid-input:focus { outline: none; border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25); }
+    .option-btn.selected { background-color: #f59e0b; color: #0f172a; border-color: #f59e0b; font-weight: 700; }
+    .pdf-watermark {
+      position: absolute; inset: 0; pointer-events: none; z-index: 10;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem;
+      opacity: 0.14; overflow: hidden; transform: rotate(-20deg) scale(1.2);
+    }
+    .pdf-watermark span { font-size: 1.1rem; font-weight: 700; color: #0f172a; white-space: nowrap; }
+    .tab-active { background-color: #f59e0b; color: #0f172a; font-weight: 700; }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-slate-950/90 border-b border-slate-800 sticky top-0 z-30 backdrop-blur">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-lg">補</div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-wide text-white">南崗國中 考科補考系統</h1>
+          <p class="text-xs text-slate-400">平板畫卡 · 早修定時開放 · 教師極簡上傳</p>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-2 text-xs sm:text-sm">
+        <button onclick="switchView('student')" id="nav-student" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold">學生補考端</button>
+        <button onclick="switchView('teacher')" id="nav-teacher" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700">教師上傳端</button>
+        <button onclick="switchView('admin')" id="nav-admin" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700">🔒 教務管理後臺</button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- 全域提示訊息 -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl bg-amber-500 text-slate-950 font-bold shadow-xl text-sm max-w-md"></div>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-5">
+
+    <!-- ==================== 1. 學生端：登入與補考入口 ==================== -->
+    <section id="view-student" class="space-y-5">
+      <!-- 登入卡片 -->
+      <div id="student-login-box" class="max-w-md mx-auto bg-slate-800/80 border border-slate-700 rounded-2xl p-6 shadow-xl">
+        <h2 class="text-xl font-bold text-amber-400 mb-1">學生補考報到</h2>
+        <p class="text-xs text-slate-400 mb-4">請輸入班級座號（例：70105）、姓名與個人驗證碼（同成績查詢系統），系統將顯示您目前可進行的早修補考科目。</p>
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">班級座號（5碼）</label>
+            <input id="stu-id" type="text" inputmode="numeric" placeholder="例如：70105" maxlength="5" autocomplete="off"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-white focus:border-amber-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">學生姓名</label>
+            <input id="stu-name" type="text" placeholder="例如：王小明" autocomplete="off"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-white focus:border-amber-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">個人驗證碼</label>
+            <div class="relative">
+              <input id="stu-code" type="password" placeholder="請輸入個人驗證碼" autocomplete="off"
+                class="w-full px-3 py-2.5 pr-16 rounded-xl bg-slate-900 border border-slate-600 text-white focus:border-amber-500 focus:outline-none" />
+              <button type="button" onclick="toggleInputVisibility('stu-code', this)"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-amber-400 px-2 py-1">顯示</button>
+            </div>
+          </div>
+          <div id="stu-login-error" class="hidden text-xs text-rose-300 bg-rose-950/60 border border-rose-700/60 rounded-lg px-3 py-2"></div>
+          <button id="btn-stu-login" onclick="loadStudentPortal()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition disabled:opacity-50">
+            查詢可補考科目
+          </button>
+        </div>
+      </div>
+
+      <!-- 領域卡片清單 -->
+      <div id="student-portal-box" class="hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-800/70 border border-slate-700 rounded-xl px-4 py-3">
+          <div class="text-sm">
+            考生：<span id="display-stu-info" class="font-bold text-amber-400"></span>
+            <span class="ml-3 text-xs text-slate-400">伺服器時間：<span id="display-server-time">--</span></span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="loadStudentPortal(true)" class="text-xs px-3 py-1 rounded-lg bg-slate-700 hover:bg-slate-600">重新整理狀態</button>
+            <button onclick="logoutStudent()" class="text-xs px-3 py-1 rounded-lg bg-slate-700 hover:bg-slate-600">登出更換考生</button>
+          </div>
+        </div>
+
+        <div id="domain-cards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+      </div>
+
+      <!-- 平板作答室（左側 PDF + 右側答題卡） -->
+      <div id="exam-room-box" class="hidden flex-col gap-3">
+        <!-- 頂部科目頁籤 + 倒數計時 -->
+        <div class="bg-slate-800 border border-slate-700 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+          <div id="exam-subject-tabs" class="flex flex-wrap gap-2"></div>
+          <div class="flex items-center gap-3">
+            <div class="px-3 py-1.5 rounded-lg bg-slate-950 border border-amber-500/50 text-amber-400 font-mono font-bold text-sm">
+              剩餘時間：<span id="exam-timer">00:00</span>
+            </div>
+            <button id="btn-submit-exam" onclick="submitFullDomainExam()" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm disabled:opacity-50">
+              繳交整份試卷
+            </button>
+          </div>
+        </div>
+
+        <!-- 主作答區（橫向左右分割 / 直向上下堆疊） -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-[70vh]">
+          <!-- 左側原卷 PDF + 動態浮水印 -->
+          <div class="lg:col-span-8 bg-white rounded-xl relative overflow-hidden border border-slate-700 min-h-[420px]">
+            <div id="pdf-watermark" class="pdf-watermark"></div>
+            <iframe id="exam-pdf-frame" src="about:blank" class="w-full h-full min-h-[420px] lg:min-h-[70vh]" allow="autoplay"></iframe>
+          </div>
+
+          <!-- 右側大按鈕線上答題卡 -->
+          <div class="lg:col-span-4 bg-slate-800 border border-slate-700 rounded-xl p-3 flex flex-col max-h-[70vh]">
+            <div class="flex items-center justify-between border-b border-slate-700 pb-2 mb-2">
+              <h3 id="current-card-title" class="font-bold text-amber-400 text-sm">答題卡</h3>
+              <span id="current-card-progress" class="text-xs text-slate-400">0 / 0</span>
+            </div>
+            <div id="answer-card-list" class="flex-1 overflow-y-auto space-y-2 pr-1"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. 教師端：上傳試卷 + 紙本非選登分 ==================== -->
+    <section id="view-teacher" class="hidden space-y-5 max-w-4xl mx-auto">
+      <div class="bg-slate-800/80 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-xl font-bold text-amber-400">教師端：試卷上傳與紙本非選登分</h2>
+            <p class="text-xs text-slate-400">支援純選擇題自動批改、純非選紙本作答（線上看題），以及選擇＋非選混合卷。</p>
+          </div>
+          <div class="flex gap-2">
+            <button id="t-subtab-upload" onclick="switchTeacherTab('upload')" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold">📤 上傳試卷與解答</button>
+            <button id="t-subtab-grading" onclick="switchTeacherTab('grading')" class="px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 hover:bg-slate-600 text-xs font-bold">✍️ 紙本非選登分</button>
+          </div>
+        </div>
+
+        <!-- 教師身分驗證列（上傳與登分共用） -->
+        <div id="teacher-auth-auto" class="hidden mb-4 px-3 py-2 rounded-xl bg-emerald-950/60 border border-emerald-700/60 text-xs text-emerald-300"></div>
+        <div id="teacher-auth-manual" class="mb-5 p-3.5 rounded-xl bg-slate-900/70 border border-slate-700 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">教師校內 Email（@ngjh.ntct.edu.tw）</label>
+            <input id="t-email" type="email" placeholder="例如：t12345@ngjh.ntct.edu.tw"
+              class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-600 text-sm text-white focus:border-amber-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">教師通行碼（請向教務處索取）</label>
+            <input id="t-passcode" type="password" placeholder="請輸入教師通行碼"
+              class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-600 text-sm text-white focus:border-amber-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <!-- 子分頁 1：上傳試卷與解答 -->
+        <div id="teacher-panel-upload">
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-4">
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">學期</label>
+              <input id="t-semester" type="text" value="115-1" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-600 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">年級</label>
+              <select id="t-grade" onchange="updateTeacherSubjects()" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-600 text-sm">
+                <option value="7">7 年級</option>
+                <option value="8">8 年級</option>
+                <option value="9">9 年級</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">領域</label>
+              <select id="t-domain" onchange="updateTeacherSubjects()" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-600 text-sm">
+                <option value="語文">語文</option>
+                <option value="數學">數學</option>
+                <option value="自然">自然</option>
+                <option value="社會">社會</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">科目（自動連動）</label>
+              <select id="t-subject" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-600 text-sm"></select>
+            </div>
+          </div>
+
+          <!-- 題型模式選擇 -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4 p-3.5 rounded-xl bg-slate-900/60 border border-slate-700">
+            <div class="sm:col-span-2">
+              <label class="block text-xs text-slate-300 mb-1">試卷作答與批改模式</label>
+              <select id="t-exam-mode" onchange="handleExamModeChange()" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-600 text-sm text-amber-300 font-bold">
+                <option value="MC">純選擇題（線上畫卡，系統自動批改）</option>
+                <option value="MANUAL">純非選擇題（平臺顯示題目，紙本作答、老師手動登分）</option>
+                <option value="HYBRID">混合題型（選擇題自動批改 ＋ 非選題紙本作答、老師補登分）</option>
+              </select>
+            </div>
+            <div id="t-manual-max-wrap" class="hidden">
+              <label class="block text-xs text-slate-300 mb-1">非選配分上限（分）</label>
+              <input id="t-manual-max" type="number" min="1" max="100" value="100" onchange="updateCustomPointSum()"
+                class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-600 text-sm text-white" />
+            </div>
+          </div>
+
+          <!-- 上傳 PDF -->
+          <div class="mb-5 p-4 rounded-xl border-2 border-dashed border-slate-600 bg-slate-900/60">
+            <label class="block text-xs font-bold text-slate-200 mb-2">步驟一：上傳考卷 PDF 檔（上限 10 MB）</label>
+            <input id="t-file" type="file" accept="application/pdf,.pdf" class="text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-amber-500 file:text-slate-950 file:font-bold hover:file:bg-amber-400" />
+          </div>
+
+          <!-- 純非選提示 -->
+          <div id="t-manual-hint" class="hidden mb-4 p-4 rounded-xl bg-sky-950/50 border border-sky-700/60 text-xs text-sky-200 space-y-1">
+            <p class="font-bold text-sky-300">📝 純非選擇題模式說明：</p>
+            <p>無須輸入標準答案。學生進入補考時將於平板瀏覽您上傳的 PDF 試卷並於實體答案卷作答；交卷後請至上方「✍️ 紙本非選登分」分頁登記各生分數。</p>
+          </div>
+
+          <!-- 選題數 + 批次貼上 + 自動跳格網格（MC / HYBRID 顯示） -->
+          <div id="t-mc-section" class="space-y-3">
+            <div class="flex flex-wrap items-end gap-3 justify-between">
+              <div class="flex items-end gap-3">
+                <div>
+                  <label class="block text-xs text-slate-300 mb-1">步驟二：選擇題總題數</label>
+                  <input id="t-total-q" type="number" min="1" max="100" value="25" class="w-24 px-3 py-2 rounded-lg bg-slate-900 border border-slate-600 text-sm" />
+                </div>
+                <button onclick="generateAnswerGrid()" class="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-sm font-bold">產生填答格</button>
+              </div>
+              <div class="flex items-center gap-4">
+                <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <input id="t-auto-point" type="checkbox" checked onchange="toggleCustomPoints()" class="accent-amber-500" />
+                  <span id="t-auto-point-label">每題均分（100 ÷ 總題數）</span>
+                </label>
+                <span id="t-point-sum" class="hidden text-xs font-bold text-amber-400">配分總計：100 分</span>
+              </div>
+            </div>
+
+            <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-700">
+              <label class="block text-xs text-slate-400 mb-1">（選填）快速批次貼上答案字串（例：ABCDACDB...，送分用 *）：</label>
+              <div class="flex gap-2">
+                <input id="t-paste-raw" type="text" placeholder="貼上純文字答案..." class="flex-1 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs uppercase" />
+                <button onclick="applyBatchPaste()" class="px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold hover:bg-amber-500/30">一鍵填入</button>
+              </div>
+            </div>
+
+            <div id="t-ans-grid" class="grid grid-cols-5 sm:grid-cols-10 gap-2 pt-2"></div>
+          </div>
+
+          <div class="mt-6 flex justify-end">
+            <button id="btn-teacher-upload" onclick="submitTeacherUpload()" class="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold shadow-lg disabled:opacity-50">
+              確認上傳試卷與儲存設定
+            </button>
+          </div>
+        </div>
+
+        <!-- 子分頁 2：紙本非選線上登分 -->
+        <div id="teacher-panel-grading" class="hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900/60 border border-slate-700 rounded-xl p-3">
+            <div class="flex flex-wrap items-center gap-3 text-xs">
+              <label class="flex items-center gap-1.5 text-slate-200 cursor-pointer">
+                <input id="g-only-pending" type="checkbox" checked onchange="renderManualGradingTable()" class="accent-amber-500" />
+                僅顯示待批改
+              </label>
+              <select id="g-filter-grade" onchange="renderManualGradingTable()" class="px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs">
+                <option value="">全部年級</option>
+                <option value="7">7 年級</option>
+                <option value="8">8 年級</option>
+                <option value="9">9 年級</option>
+              </select>
+              <select id="g-filter-domain" onchange="renderManualGradingTable()" class="px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs">
+                <option value="">全部領域</option>
+                <option value="數學">數學</option>
+                <option value="語文">語文</option>
+                <option value="自然">自然</option>
+                <option value="社會">社會</option>
+              </select>
+            </div>
+            <button id="btn-load-grading" onclick="loadManualGradingList()" class="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-50">
+              🔄 讀取／重新整理待登分名單
+            </button>
+          </div>
+
+          <div id="manual-grading-list" class="space-y-3">
+            <div class="text-center text-slate-400 text-xs py-8 bg-slate-900/40 rounded-xl border border-slate-800">
+              請點擊上方「🔄 讀取／重新整理待登分名單」載入須手動批改之補考紀錄。
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 教務管理後臺（白名單 + 預設密碼強制更改 + 早修排程） ==================== -->
+    <section id="view-admin" class="hidden space-y-5 max-w-5xl mx-auto">
+
+      <!-- 3A. 管理員登入卡片 -->
+      <div id="admin-login-box" class="max-w-md mx-auto bg-slate-800/80 border border-slate-700 rounded-2xl p-6 shadow-xl">
+        <h2 class="text-xl font-bold text-amber-400 mb-1">🔒 教務管理後臺登入</h2>
+        <p class="text-xs text-slate-400 mb-4">僅限白名單管理員操作。首次登入請使用預設密碼，登入後系統將要求立即更改密碼。</p>
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">管理員 Email（白名單帳號）</label>
+            <input id="admin-login-email" type="email" placeholder="例如：admin@ngjh.ntct.edu.tw"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-white focus:border-amber-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">後臺管理密碼</label>
+            <input id="admin-login-pwd" type="password" placeholder="請輸入管理員密碼"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-white focus:border-amber-500 focus:outline-none" />
+          </div>
+          <div id="admin-login-error" class="hidden text-xs text-rose-300 bg-rose-950/60 border border-rose-700/60 rounded-lg px-3 py-2"></div>
+          <button id="btn-admin-login" onclick="handleAdminLogin()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition disabled:opacity-50">
+            登入教務管理後臺
+          </button>
+        </div>
+      </div>
+
+      <!-- 3B. 首次登入強制更改密碼卡片 -->
+      <div id="admin-force-pwd-box" class="hidden max-w-md mx-auto bg-slate-800/80 border border-amber-500/70 rounded-2xl p-6 shadow-xl">
+        <h2 class="text-xl font-bold text-amber-400 mb-1">⚠️ 首次登入：請更改後臺密碼</h2>
+        <p class="text-xs text-slate-300 mb-4">為確保補考系統安全，使用預設密碼登入後必須先設定新密碼（至少 6 碼，不可與預設密碼相同），才能進入管理後臺。</p>
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">目前密碼</label>
+            <input id="force-old-pwd" type="password" placeholder="請輸入目前密碼"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-white focus:border-amber-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">新密碼（至少 6 碼）</label>
+            <input id="force-new-pwd" type="password" placeholder="請輸入新密碼"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-white focus:border-amber-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">確認新密碼</label>
+            <input id="force-new-pwd2" type="password" placeholder="請再次輸入新密碼"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-white focus:border-amber-500 focus:outline-none" />
+          </div>
+          <div id="force-pwd-error" class="hidden text-xs text-rose-300 bg-rose-950/60 border border-rose-700/60 rounded-lg px-3 py-2"></div>
+          <div class="flex gap-2">
+            <button onclick="handleAdminLogout()" class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-bold">取消登出</button>
+            <button id="btn-force-pwd" onclick="handleForcePasswordChange()" class="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold disabled:opacity-50">
+              確認更改密碼並進入後臺
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3C. 管理後臺主畫面 -->
+      <div id="admin-dashboard-box" class="hidden bg-slate-800/80 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-bold text-amber-400">🔒 教務管理後臺</h2>
+            <p class="text-xs text-slate-400">
+              目前登入：<span id="admin-current-email" class="text-slate-200 font-bold">--</span>
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="refreshAdminData()" class="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold">重新整理</button>
+            <button id="btn-recalc" onclick="triggerBatchRecalc()" class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold disabled:opacity-50">
+              🔄 一鍵批次重算全部成績
+            </button>
+            <button onclick="toggleAdminSettings()" class="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold">⚙️ 密碼與通行碼</button>
+            <button onclick="handleAdminLogout()" class="px-3 py-2 rounded-lg bg-rose-900/70 hover:bg-rose-800 text-rose-200 text-xs font-bold">登出</button>
+          </div>
+        </div>
+
+        <!-- 密碼與教師通行碼設定區（可折疊） -->
+        <div id="admin-settings-panel" class="hidden grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-900/70 border border-slate-700 rounded-xl p-4">
+          <div class="space-y-2">
+            <h3 class="text-xs font-bold text-amber-400">變更後臺管理密碼</h3>
+            <input id="chg-old-pwd" type="password" placeholder="目前密碼" class="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs" />
+            <input id="chg-new-pwd" type="password" placeholder="新密碼（至少 6 碼）" class="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs" />
+            <input id="chg-new-pwd2" type="password" placeholder="再次輸入新密碼" class="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs" />
+            <button onclick="handleNormalPasswordChange()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">更新後臺密碼</button>
+          </div>
+          <div class="space-y-2">
+            <h3 class="text-xs font-bold text-amber-400">教師上傳通行碼設定</h3>
+            <p class="text-[11px] text-slate-400">當教師以匿名瀏覽器上傳試卷時，須輸入校內 Email 與此通行碼。</p>
+            <div class="flex gap-2">
+              <input id="admin-teacher-passcode" type="text" placeholder="至少 4 碼" class="flex-1 px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs" />
+              <button onclick="handleUpdateTeacherPasscode()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">儲存通行碼</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 數據摘要 -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-slate-900/70 border border-slate-700 rounded-xl p-3">
+            <p class="text-xs text-slate-400">已上傳試卷數</p>
+            <p id="stat-exams" class="text-2xl font-black text-amber-400 mt-1">--</p>
+          </div>
+          <div class="bg-slate-900/70 border border-slate-700 rounded-xl p-3">
+            <p class="text-xs text-slate-400">累計交卷筆數</p>
+            <p id="stat-subs" class="text-2xl font-black text-emerald-400 mt-1">--</p>
+          </div>
+          <div class="bg-slate-900/70 border border-slate-700 rounded-xl p-3">
+            <p class="text-xs text-slate-400">補考名單人數</p>
+            <p id="stat-roster" class="text-2xl font-black text-sky-400 mt-1">--</p>
+          </div>
+          <div class="bg-slate-900/70 border border-slate-700 rounded-xl p-3 flex flex-col justify-between">
+            <p class="text-xs text-slate-400">待人工批改筆數</p>
+            <div class="flex items-end justify-between mt-1">
+              <p id="stat-pending-manual" class="text-2xl font-black text-rose-400">--</p>
+              <button onclick="openGradingFromAdmin()" class="text-[11px] px-2 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 font-bold">前往登分 →</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 上傳補考名單（Excel / CSV） -->
+        <div class="bg-slate-900/60 border border-slate-700 rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-white">📋 上傳補考名單（Excel / CSV）</h3>
+              <p class="text-[11px] text-slate-400">欄位順序：班級座號、姓名、年級（可留空自動判斷）、需補考領域（逗號分隔）、個人驗證碼。匯入後平臺將立即依此名單驗證學生身分。</p>
+            </div>
+            <div class="flex gap-2">
+              <button type="button" onclick="downloadRosterTemplate()" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold text-slate-200">
+                ⬇️ 下載範本 CSV
+              </button>
+              <button type="button" onclick="toggleRosterViewer()" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold text-sky-300">
+                👁️ 檢視目前名單
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] text-slate-400 mb-1">選擇名單檔案（支援 .xlsx / .xls / .csv，自動辨識 UTF-8 與 Big5）</label>
+              <input id="admin-roster-file" type="file" accept=".xlsx,.xls,.csv" onchange="handleRosterFileSelect(event)"
+                class="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-amber-500 file:text-slate-950 file:font-bold hover:file:bg-amber-400" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">匯入模式</label>
+              <select id="admin-roster-mode" class="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs">
+                <option value="replace">覆蓋全部名單（新學期匯入）</option>
+                <option value="merge">附加／更新（依班級座號合併）</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 解析預覽區 -->
+          <div id="roster-upload-preview" class="hidden bg-slate-950/70 border border-slate-700 rounded-lg p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p id="roster-preview-summary" class="text-xs text-amber-300 font-bold"></p>
+              <button id="btn-upload-roster" type="button" onclick="submitRosterUpload()"
+                class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold disabled:opacity-50">
+                確認匯入補考名單
+              </button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-[11px] text-left border-collapse">
+                <thead>
+                  <tr class="text-slate-400 border-b border-slate-800">
+                    <th class="py-1 px-2">班級座號</th>
+                    <th class="py-1 px-2">姓名</th>
+                    <th class="py-1 px-2">年級</th>
+                    <th class="py-1 px-2">需補考領域</th>
+                    <th class="py-1 px-2">個人驗證碼</th>
+                  </tr>
+                </thead>
+                <tbody id="roster-preview-tbody" class="divide-y divide-slate-800/70"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 目前已匯入名單檢視區（可折疊） -->
+          <div id="roster-current-viewer" class="hidden bg-slate-950/60 border border-slate-800 rounded-lg p-3">
+            <p class="text-[11px] text-slate-400 mb-2">目前平臺已載入之補考名單（最多顯示前 100 筆；驗證碼已隱藏）：</p>
+            <div class="overflow-x-auto max-h-64 overflow-y-auto">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="sticky top-0 bg-slate-950">
+                  <tr class="text-slate-300 border-b border-slate-700">
+                    <th class="p-2">班級座號</th>
+                    <th class="p-2">姓名</th>
+                    <th class="p-2">年級</th>
+                    <th class="p-2">需補考領域</th>
+                    <th class="p-2">驗證碼狀態</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-roster-tbody" class="divide-y divide-slate-800"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 新增/更新早修排程 -->
+        <div class="bg-slate-900/60 border border-slate-700 rounded-xl p-4">
+          <h3 class="text-sm font-bold text-white mb-3">設定早修開放時間（點擊下方排程列可快速載入編輯）</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-6 gap-2 items-end">
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">學期</label>
+              <input id="a-semester" type="text" value="115-1" class="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">年級</label>
+              <select id="a-grade" class="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs">
+                <option value="7">7 年級</option>
+                <option value="8">8 年級</option>
+                <option value="9">9 年級</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">領域</label>
+              <select id="a-domain" class="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs">
+                <option value="語文">語文</option>
+                <option value="數學">數學</option>
+                <option value="自然">自然</option>
+                <option value="社會">社會</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">開始時間</label>
+              <input id="a-start" type="datetime-local" class="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">結束時間</label>
+              <input id="a-end" type="datetime-local" class="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">開關狀態</label>
+              <select id="a-force" class="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs">
+                <option value="自動">依時間自動</option>
+                <option value="強制開啟">強制開啟</option>
+                <option value="強制關閉">強制關閉</option>
+              </select>
+            </div>
+          </div>
+          <div class="mt-3 flex justify-end">
+            <button id="btn-save-schedule" onclick="saveSchedule()" class="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-50">儲存排程設定</button>
+          </div>
+        </div>
+
+        <!-- 排程總表 -->
+        <div>
+          <h3 class="text-sm font-bold text-slate-200 mb-2">早修排程總表</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-950 text-slate-300 border-b border-slate-700">
+                  <th class="p-2.5">學期</th>
+                  <th class="p-2.5">年級</th>
+                  <th class="p-2.5">領域</th>
+                  <th class="p-2.5">開始時間</th>
+                  <th class="p-2.5">結束時間</th>
+                  <th class="p-2.5">模式</th>
+                </tr>
+              </thead>
+              <tbody id="admin-schedule-tbody" class="divide-y divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 補考成績總覽與匯出 -->
+        <div class="bg-slate-900/60 border border-slate-700 rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-white">📊 全校補考成績總覽與匯出</h3>
+              <p id="admin-grades-count" class="text-[11px] text-slate-400">共 0 筆紀錄</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="exportAdminGrades('xlsx')" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold">
+                ⬇️ 匯出 Excel (.xlsx)
+              </button>
+              <button type="button" onclick="exportAdminGrades('csv')" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-bold">
+                ⬇️ 匯出 CSV
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <select id="ag-filter-grade" onchange="renderAdminGradesTable()" class="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs">
+              <option value="">全部年級</option>
+              <option value="7">7 年級</option>
+              <option value="8">8 年級</option>
+              <option value="9">9 年級</option>
+            </select>
+            <select id="ag-filter-domain" onchange="renderAdminGradesTable()" class="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs">
+              <option value="">全部領域</option>
+              <option value="語文">語文</option>
+              <option value="數學">數學</option>
+              <option value="自然">自然</option>
+              <option value="社會">社會</option>
+            </select>
+            <select id="ag-filter-status" onchange="renderAdminGradesTable()" class="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs">
+              <option value="">全部狀態</option>
+              <option value="及格">及格</option>
+              <option value="不及格">不及格</option>
+              <option value="待人工批改">待人工批改</option>
+            </select>
+            <input id="ag-filter-search" type="text" placeholder="搜尋座號或姓名..." oninput="renderAdminGradesTable()"
+              class="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs text-white focus:border-amber-500 focus:outline-none" />
+          </div>
+
+          <div class="overflow-x-auto max-h-96 overflow-y-auto border border-slate-800 rounded-lg">
+            <table class="w-full text-xs text-left border-collapse">
+              <thead class="sticky top-0 bg-slate-950 z-10">
+                <tr class="text-slate-300 border-b border-slate-700">
+                  <th class="p-2">學期</th>
+                  <th class="p-2">班級座號</th>
+                  <th class="p-2">姓名</th>
+                  <th class="p-2">年級</th>
+                  <th class="p-2">領域</th>
+                  <th class="p-2">各科分數</th>
+                  <th class="p-2">領域總分</th>
+                  <th class="p-2">結果</th>
+                  <th class="p-2">繳交時間</th>
+                  <th class="p-2">備註</th>
+                </tr>
+              </thead>
+              <tbody id="admin-grades-tbody" class="divide-y divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 已上傳試卷清冊 -->
+        <div>
+          <h3 class="text-sm font-bold text-slate-200 mb-2">已上傳試卷清冊</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-950 text-slate-300 border-b border-slate-700">
+                  <th class="p-2.5">學期</th>
+                  <th class="p-2.5">年級</th>
+                  <th class="p-2.5">領域</th>
+                  <th class="p-2.5">科目</th>
+                  <th class="p-2.5">題數</th>
+                  <th class="p-2.5">上傳者</th>
+                  <th class="p-2.5">更新時間</th>
+                </tr>
+              </thead>
+              <tbody id="admin-exams-tbody" class="divide-y divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // ==================== 領域與子科目對應 ====================
+    const DOMAIN_MAP = {
+      '語文': () => ['國文', '英語', '本土語'],
+      '數學': () => ['數學'],
+      '自然': (g) => g === '7' ? ['生物'] : (g === '8' ? ['理化'] : ['理化', '地科']),
+      '社會': () => ['歷史', '地理', '公民']
+    };
+
+    const MAX_PDF_BYTES = 10 * 1024 * 1024; // 10 MB
+
+    // 全域狀態
+    let currentStudent = { id: '', name: '', code: '', grade: '' };
+    let activeExam = null;
+    let activeSubjectIdx = 0;
+    let answersState = {};
+    let timerInterval = null;
+    let isSubmittingExam = false;
+    let toastTimer = null;
+
+    let detectedUser = { email: '', isAdmin: false, isTeacher: false };
+    let adminToken = sessionStorage.getItem('ngjh_admin_token') || '';
+    let adminMustChangePwd = sessionStorage.getItem('ngjh_admin_must_chg') === 'true';
+    let cachedSchedules = [];
+    let parsedRosterRows = [];
+    let manualGradingItems = [];
+    let cachedAdminGrades = [];
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(msg, duration = 3500) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
+    }
+
+    function toggleInputVisibility(inputId, btn) {
+      const inp = document.getElementById(inputId);
+      if (inp.type === 'password') {
+        inp.type = 'text';
+        btn.textContent = '隱藏';
+      } else {
+        inp.type = 'password';
+        btn.textContent = '顯示';
+      }
+    }
+
+    function switchView(view) {
+      ['student', 'teacher', 'admin'].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle('hidden', v !== view);
+        const btn = document.getElementById(`nav-${v}`);
+        if (v === view) {
+          btn.className = 'px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold';
+        } else {
+          btn.className = 'px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700';
+        }
+      });
+      if (view === 'teacher') updateTeacherAuthUI();
+      if (view === 'admin') renderAdminState();
+    }
+
+    function detectInitialUser() {
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(info => {
+            detectedUser = info || { email: '', isAdmin: false, isTeacher: false };
+            if (detectedUser.email && detectedUser.isAdmin) {
+              const emailEl = document.getElementById('admin-login-email');
+              if (emailEl && !emailEl.value) emailEl.value = detectedUser.email;
+            }
+            updateTeacherAuthUI();
+          })
+          .getCurrentUserInfo();
+      }
+    }
+
+    function updateTeacherAuthUI() {
+      const autoBox = document.getElementById('teacher-auth-auto');
+      const manualBox = document.getElementById('teacher-auth-manual');
+      if (detectedUser.isTeacher) {
+        autoBox.textContent = `✅ 已自動驗證校內教師身分：${detectedUser.email}`;
+        autoBox.classList.remove('hidden');
+        manualBox.classList.add('hidden');
+      } else if (adminToken && !adminMustChangePwd) {
+        autoBox.textContent = '✅ 已透過教務管理員憑證驗證身分，可直接上傳試卷。';
+        autoBox.classList.remove('hidden');
+        manualBox.classList.add('hidden');
+      } else {
+        autoBox.classList.add('hidden');
+        manualBox.classList.remove('hidden');
+      }
+    }
+
+    // ==================== 教師端：子分頁切換、題型模式與紙本登分 ====================
+    function switchTeacherTab(tab) {
+      const isUpload = tab === 'upload';
+      document.getElementById('teacher-panel-upload').classList.toggle('hidden', !isUpload);
+      document.getElementById('teacher-panel-grading').classList.toggle('hidden', isUpload);
+      document.getElementById('t-subtab-upload').className = isUpload
+        ? 'px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold'
+        : 'px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 hover:bg-slate-600 text-xs font-bold';
+      document.getElementById('t-subtab-grading').className = !isUpload
+        ? 'px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold'
+        : 'px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200 hover:bg-slate-600 text-xs font-bold';
+    }
+
+    function openGradingFromAdmin() {
+      switchView('teacher');
+      switchTeacherTab('grading');
+      loadManualGradingList();
+    }
+
+    function handleExamModeChange() {
+      const mode = document.getElementById('t-exam-mode').value;
+      const manualMaxWrap = document.getElementById('t-manual-max-wrap');
+      const manualMaxInput = document.getElementById('t-manual-max');
+      const manualHint = document.getElementById('t-manual-hint');
+      const mcSection = document.getElementById('t-mc-section');
+      const autoLabel = document.getElementById('t-auto-point-label');
+
+      if (mode === 'MANUAL') {
+        manualMaxWrap.classList.remove('hidden');
+        manualMaxInput.value = '100';
+        manualHint.classList.remove('hidden');
+        mcSection.classList.add('hidden');
+      } else if (mode === 'HYBRID') {
+        manualMaxWrap.classList.remove('hidden');
+        if (Number(manualMaxInput.value) >= 100 || Number(manualMaxInput.value) <= 0) {
+          manualMaxInput.value = '20';
+        }
+        manualHint.classList.add('hidden');
+        mcSection.classList.remove('hidden');
+        autoLabel.textContent = `選擇題均分（${100 - Number(manualMaxInput.value || 0)} ÷ 題數）`;
+      } else {
+        manualMaxWrap.classList.add('hidden');
+        manualHint.classList.add('hidden');
+        mcSection.classList.remove('hidden');
+        autoLabel.textContent = '每題均分（100 ÷ 總題數）';
+      }
+      updateCustomPointSum();
+    }
+
+    // ==================== 教師端：科目連動、自動跳格與自訂配分 ====================
+    function updateTeacherSubjects() {
+      const grade = document.getElementById('t-grade').value;
+      const domain = document.getElementById('t-domain').value;
+      const list = DOMAIN_MAP[domain](grade);
+      const sel = document.getElementById('t-subject');
+      sel.innerHTML = list.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+    }
+
+    function generateAnswerGrid() {
+      const total = Math.max(1, Math.min(100, parseInt(document.getElementById('t-total-q').value || '25', 10)));
+      const autoPt = document.getElementById('t-auto-point').checked;
+      const defaultPt = Math.round((100 / total) * 100) / 100;
+      const container = document.getElementById('t-ans-grid');
+      container.innerHTML = '';
+
+      for (let i = 1; i <= total; i++) {
+        const wrap = document.createElement('div');
+        wrap.className = 'flex flex-col items-center gap-1';
+        wrap.innerHTML = `
+          <span class="text-[10px] text-slate-400">${i}</span>
+          <input type="text" maxlength="1" data-idx="${i}"
+            class="ans-grid-input w-full h-10 text-center font-bold uppercase rounded-lg bg-slate-950 border border-slate-600 text-amber-300" />
+          <input type="number" step="0.5" min="0" max="100" value="${defaultPt}" data-pt-idx="${i}"
+            class="pt-grid-input ${autoPt ? 'hidden' : ''} w-full py-0.5 text-center text-[11px] rounded bg-slate-900 border border-slate-700 text-slate-200"
+            title="第 ${i} 題配分" />
+        `;
+        const input = wrap.querySelector('.ans-grid-input');
+        input.addEventListener('input', (e) => {
+          const val = e.target.value.toUpperCase().replace(/[^A-D*]/g, '');
+          e.target.value = val;
+          e.target.classList.remove('border-rose-500');
+          if (val && i < total) {
+            const next = container.querySelector(`input.ans-grid-input[data-idx="${i + 1}"]`);
+            if (next) next.focus();
+          }
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Backspace' && !e.target.value && i > 1) {
+            const prev = container.querySelector(`input.ans-grid-input[data-idx="${i - 1}"]`);
+            if (prev) prev.focus();
+          }
+        });
+        const ptInput = wrap.querySelector('.pt-grid-input');
+        ptInput.addEventListener('input', updateCustomPointSum);
+        container.appendChild(wrap);
+      }
+      toggleCustomPoints();
+    }
+
+    function toggleCustomPoints() {
+      const autoPt = document.getElementById('t-auto-point').checked;
+      document.querySelectorAll('#t-ans-grid .pt-grid-input').forEach(el => {
+        el.classList.toggle('hidden', autoPt);
+      });
+      document.getElementById('t-point-sum').classList.toggle('hidden', autoPt);
+      if (!autoPt) updateCustomPointSum();
+    }
+
+    function updateCustomPointSum() {
+      const mode = document.getElementById('t-exam-mode').value;
+      const manualMax = mode === 'HYBRID' ? (parseFloat(document.getElementById('t-manual-max').value) || 0) : 0;
+      const targetMcTotal = Math.max(0, 100 - manualMax);
+      if (mode === 'HYBRID') {
+        document.getElementById('t-auto-point-label').textContent = `選擇題均分（${targetMcTotal} ÷ 題數）`;
+      }
+      const ptInputs = Array.from(document.querySelectorAll('#t-ans-grid .pt-grid-input'));
+      const sum = ptInputs.reduce((acc, el) => acc + (parseFloat(el.value) || 0), 0);
+      const rounded = Math.round(sum * 100) / 100;
+      const sumEl = document.getElementById('t-point-sum');
+      sumEl.textContent = mode === 'HYBRID'
+        ? `選擇題配分：${rounded} 分（目標 ${targetMcTotal} 分）`
+        : `配分總計：${rounded} 分`;
+      sumEl.className = `text-xs font-bold ${Math.abs(rounded - targetMcTotal) < 0.01 ? 'text-emerald-400' : 'text-rose-400'}`;
+    }
+
+    function applyBatchPaste() {
+      const raw = document.getElementById('t-paste-raw').value.toUpperCase().replace(/[^A-D*]/g, '');
+      const inputs = document.querySelectorAll('#t-ans-grid .ans-grid-input');
+      inputs.forEach((inp, idx) => {
+        if (idx < raw.length) {
+          inp.value = raw[idx];
+          inp.classList.remove('border-rose-500');
+        }
+      });
+      showToast(`已填入 ${Math.min(raw.length, inputs.length)} 題答案`);
+    }
+
+    function submitTeacherUpload() {
+      const fileInput = document.getElementById('t-file');
+      if (!fileInput.files.length) {
+        showToast('請先選擇要上傳的 PDF 考卷！');
+        return;
+      }
+      const file = fileInput.files[0];
+      if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+        showToast('僅支援上傳 PDF 檔案！');
+        return;
+      }
+      if (file.size > MAX_PDF_BYTES) {
+        showToast('PDF 檔案超過 10 MB 上限，請先壓縮後再上傳！');
+        return;
+      }
+
+      if (!detectedUser.isTeacher && !(adminToken && !adminMustChangePwd)) {
+        const tEmail = document.getElementById('t-email').value.trim();
+        const tPass = document.getElementById('t-passcode').value.trim();
+        if (!tEmail || !tPass) {
+          showToast('請填寫教師校內 Email 與上傳通行碼！');
+          return;
+        }
+      }
+
+      const examMode = document.getElementById('t-exam-mode').value;
+      const manualMaxScore = examMode === 'MC' ? 0 : (parseFloat(document.getElementById('t-manual-max').value) || 100);
+      if (examMode !== 'MC' && (manualMaxScore <= 0 || manualMaxScore > 100)) {
+        showToast('非選配分上限須介於 1 ~ 100 分之間！');
+        return;
+      }
+
+      let answers = [];
+      let points = [];
+      let total = 0;
+
+      if (examMode !== 'MANUAL') {
+        const inputs = Array.from(document.querySelectorAll('#t-ans-grid .ans-grid-input'));
+        let missing = false;
+        answers = inputs.map(inp => {
+          const v = inp.value.trim().toUpperCase();
+          if (!v) {
+            inp.classList.add('border-rose-500');
+            missing = true;
+          }
+          return v;
+        });
+        if (missing) {
+          showToast('還有選擇題未填寫答案，請檢查紅框題號！');
+          return;
+        }
+
+        total = answers.length;
+        const targetMcTotal = examMode === 'HYBRID' ? Math.max(0, 100 - manualMaxScore) : 100;
+        const autoPt = document.getElementById('t-auto-point').checked;
+        if (autoPt) {
+          points = Array(total).fill(targetMcTotal / total);
+        } else {
+          points = Array.from(document.querySelectorAll('#t-ans-grid .pt-grid-input')).map(el => parseFloat(el.value) || 0);
+          const sum = Math.round(points.reduce((a, b) => a + b, 0) * 100) / 100;
+          if (Math.abs(sum - targetMcTotal) > 0.01 && !confirm(`目前選擇題自訂配分總計為 ${sum} 分（目標 ${targetMcTotal} 分），確定要繼續上傳嗎？`)) {
+            return;
+          }
+        }
+      }
+
+      const btn = document.getElementById('btn-teacher-upload');
+      btn.disabled = true;
+      btn.textContent = '上傳處理中...';
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const base64 = reader.result.split(',')[1];
+        const payload = {
+          teacherEmail: document.getElementById('t-email').value.trim(),
+          teacherPasscode: document.getElementById('t-passcode').value.trim(),
+          adminToken: adminToken || '',
+          semester: document.getElementById('t-semester').value.trim(),
+          grade: document.getElementById('t-grade').value,
+          domain: document.getElementById('t-domain').value,
+          subject: document.getElementById('t-subject').value,
+          examMode,
+          manualMaxScore,
+          totalQuestions: total,
+          answers,
+          points,
+          fileName: file.name,
+          fileBase64: base64,
+          mimeType: file.type || 'application/pdf'
+        };
+
+        showToast('正在上傳試卷與設定...');
+        if (typeof google !== 'undefined' && google.script) {
+          google.script.run
+            .withSuccessHandler(res => {
+              btn.disabled = false;
+              btn.textContent = '確認上傳試卷與儲存設定';
+              showToast(res.message, 4500);
+            })
+            .withFailureHandler(err => {
+              btn.disabled = false;
+              btn.textContent = '確認上傳試卷與儲存設定';
+              showToast('錯誤：' + err.message, 4500);
+            })
+            .uploadExamData(payload);
+        } else {
+          btn.disabled = false;
+          btn.textContent = '確認上傳試卷與儲存設定';
+          console.log('Preview Upload Payload:', payload);
+          showToast('【本機預覽模式】資料驗證通過，部署至 GAS 後將寫入雲端硬碟！', 4000);
+        }
+      };
+      reader.onerror = () => {
+        btn.disabled = false;
+        btn.textContent = '確認上傳試卷與儲存設定';
+        showToast('讀取檔案失敗，請重試。');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function loadManualGradingList() {
+      if (!detectedUser.isTeacher && !(adminToken && !adminMustChangePwd)) {
+        const tEmail = document.getElementById('t-email').value.trim();
+        const tPass = document.getElementById('t-passcode').value.trim();
+        if (!tEmail || !tPass) {
+          showToast('請先於上方輸入教師校內 Email 與通行碼！');
+          return;
+        }
+      }
+
+      const btn = document.getElementById('btn-load-grading');
+      btn.disabled = true;
+      btn.textContent = '讀取中...';
+
+      const authPayload = {
+        teacherEmail: document.getElementById('t-email').value.trim(),
+        teacherPasscode: document.getElementById('t-passcode').value.trim(),
+        adminToken: adminToken || ''
+      };
+
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => {
+            btn.disabled = false;
+            btn.textContent = '🔄 讀取／重新整理待登分名單';
+            if (!res || !res.success) {
+              showToast((res && res.message) || '讀取失敗', 4500);
+              return;
+            }
+            manualGradingItems = res.items || [];
+            renderManualGradingTable();
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false;
+            btn.textContent = '🔄 讀取／重新整理待登分名單';
+            showToast('讀取失敗：' + err.message, 4500);
+          })
+          .getManualGradingRecords(authPayload);
+      } else {
+        btn.disabled = false;
+        btn.textContent = '🔄 讀取／重新整理待登分名單';
+        showToast('【本機預覽模式】需部署至 GAS 讀取紀錄');
+      }
+    }
+
+    function renderManualGradingTable() {
+      const container = document.getElementById('manual-grading-list');
+      const onlyPending = document.getElementById('g-only-pending').checked;
+      const filterGrade = document.getElementById('g-filter-grade').value;
+      const filterDomain = document.getElementById('g-filter-domain').value;
+
+      const filtered = manualGradingItems.filter(it => {
+        if (onlyPending && it.isPass !== '待人工批改') return false;
+        if (filterGrade && it.grade !== filterGrade) return false;
+        if (filterDomain && it.domain !== filterDomain) return false;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="text-center text-slate-400 text-xs py-8 bg-slate-900/40 rounded-xl border border-slate-800">目前沒有符合條件的非選登分紀錄</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map((it, idx) => {
+        const statusBadge = it.isPass === '待人工批改'
+          ? '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[11px] font-bold">⏳ 待人工批改</span>'
+          : (it.isPass === '及格'
+            ? `<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">✅ 及格（${escapeHtml(it.domainScore)}）</span>`
+            : `<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[11px] font-bold">❌ 不及格（${escapeHtml(it.domainScore)}）</span>`);
+
+        const subjInputs = it.manualSubjects.map(ms => `
+          <div class="flex flex-wrap items-center gap-2 bg-slate-950/70 px-3 py-2 rounded-lg border border-slate-800">
+            <span class="text-xs font-bold text-amber-400">${escapeHtml(ms.subject)}</span>
+            ${ms.examMode === 'HYBRID'
+              ? `<span class="text-[11px] text-slate-400">選擇題已得 ${escapeHtml(ms.mcScore)} 分 ＋ 非選（上限 ${escapeHtml(ms.manualMaxScore)} 分）：</span>`
+              : `<span class="text-[11px] text-slate-400">紙本得分（0 ~ ${escapeHtml(ms.manualMaxScore)} 分）：</span>`}
+            <input type="number" step="0.5" min="0" max="${escapeHtml(ms.manualMaxScore)}" value="${escapeHtml(ms.manualScore)}"
+              data-rec-id="${escapeHtml(it.recordId)}" data-subj="${escapeHtml(ms.subject)}"
+              class="manual-score-inp w-24 px-2 py-1 rounded bg-slate-900 border border-slate-600 text-sm text-white font-bold text-center focus:border-amber-500 focus:outline-none" />
+          </div>
+        `).join('');
+
+        return `
+          <div class="bg-slate-900/70 border border-slate-700 rounded-xl p-4 space-y-2.5" id="grade-card-${idx}">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="font-mono font-bold text-white bg-slate-800 px-2 py-0.5 rounded">${escapeHtml(it.studentId)}</span>
+                <span class="font-bold text-slate-100 text-sm">${escapeHtml(it.studentName)}</span>
+                <span class="text-slate-400">${escapeHtml(it.grade)}年級・${escapeHtml(it.domain)}領域（${escapeHtml(it.semester)}）</span>
+                <span class="text-slate-500">交卷：${escapeHtml(it.submittedAt)}</span>
+              </div>
+              ${statusBadge}
+            </div>
+            <div class="space-y-2">${subjInputs}</div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span class="text-[11px] text-slate-500">${escapeHtml(it.note || '')}</span>
+              <button type="button" onclick="submitSingleManualGrade('${escapeHtml(it.recordId)}', this)"
+                class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold disabled:opacity-50">
+                儲存登分
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function submitSingleManualGrade(recordId, btn) {
+      const inputs = Array.from(document.querySelectorAll(`input.manual-score-inp[data-rec-id="${recordId}"]`));
+      const manualScores = {};
+      for (const inp of inputs) {
+        const val = inp.value.trim();
+        if (val === '') {
+          showToast(`請先輸入【${inp.dataset.subj}】的分數！`);
+          inp.focus();
+          return;
+        }
+        manualScores[inp.dataset.subj] = parseFloat(val);
+      }
+
+      btn.disabled = true;
+      btn.textContent = '儲存中...';
+
+      const payload = {
+        teacherEmail: document.getElementById('t-email').value.trim(),
+        teacherPasscode: document.getElementById('t-passcode').value.trim(),
+        adminToken: adminToken || '',
+        recordId,
+        manualScores
+      };
+
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => {
+            btn.disabled = false;
+            btn.textContent = '儲存登分';
+            showToast(res.message, 4500);
+            if (res.success) loadManualGradingList();
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false;
+            btn.textContent = '儲存登分';
+            showToast('登分失敗：' + err.message, 4500);
+          })
+          .saveManualGrade(payload);
+      }
+    }
+
+    // ==================== 學生端：查詢、作答與浮水印 ====================
+    function getDraftKey(item) {
+      return `ngjh_draft_${item.semester}_${item.grade}_${item.domain}_${currentStudent.id}`;
+    }
+
+    function saveDraftToLocal() {
+      if (!activeExam) return;
+      try {
+        localStorage.setItem(getDraftKey(activeExam), JSON.stringify(answersState));
+      } catch (e) {}
+    }
+
+    function loadDraftFromLocal(item) {
+      try {
+        const raw = localStorage.getItem(getDraftKey(item));
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function clearDraftFromLocal(item) {
+      if (!item) return;
+      try {
+        localStorage.removeItem(getDraftKey(item));
+      } catch (e) {}
+    }
+
+    function loadStudentPortal(isRefresh = false) {
+      const id = isRefresh ? currentStudent.id : document.getElementById('stu-id').value.trim();
+      const name = isRefresh ? currentStudent.name : document.getElementById('stu-name').value.trim();
+      const code = isRefresh ? currentStudent.code : document.getElementById('stu-code').value.trim();
+      const errBox = document.getElementById('stu-login-error');
+      errBox.classList.add('hidden');
+
+      if (!/^[789]\d{4}$/.test(id)) {
+        errBox.textContent = '班級座號格式錯誤，請輸入 5 碼數字（例：70105）。';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      if (!name || !code) {
+        errBox.textContent = '請完整輸入班級座號、姓名與個人驗證碼！';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      const btn = document.getElementById('btn-stu-login');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '驗證與查詢中...';
+      }
+
+      currentStudent = { id, name, code, grade: id.charAt(0) };
+
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => {
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = '查詢可補考科目';
+            }
+            if (!res || !res.success) {
+              errBox.textContent = (res && res.message) ? res.message : '查無資料，請重新確認。';
+              errBox.classList.remove('hidden');
+              if (isRefresh) showToast(errBox.textContent, 4000);
+              return;
+            }
+            renderStudentPortal(res);
+          })
+          .withFailureHandler(err => {
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = '查詢可補考科目';
+            }
+            showToast('讀取失敗：' + err.message, 4000);
+          })
+          .getStudentExamPortal(id, name, code);
+      } else {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '查詢可補考科目';
+        }
+        renderStudentPortal({
+          success: true,
+          serverTime: '2027-01-12 07:40:00',
+          studentGrade: id.charAt(0),
+          portalList: [
+            {
+              semester: '115-1', grade: id.charAt(0), domain: '語文', status: 'OPEN', remainingSec: 1800,
+              startTimeStr: '07:35', endTimeStr: '08:10',
+              subjects: [
+                { subject: '國文', totalQuestions: 10, previewUrl: 'about:blank' },
+                { subject: '英語', totalQuestions: 10, previewUrl: 'about:blank' },
+                { subject: '本土語', totalQuestions: 5, previewUrl: 'about:blank' }
+              ]
+            },
+            {
+              semester: '115-1', grade: id.charAt(0), domain: '社會', status: 'LOCKED', remainingSec: 0,
+              startTimeStr: '2027-01-13 07:35', endTimeStr: '08:10', subjects: []
+            }
+          ]
+        });
+      }
+    }
+
+    function renderStudentPortal(res) {
+      currentStudent.grade = res.studentGrade;
+      document.getElementById('student-login-box').classList.add('hidden');
+      document.getElementById('student-portal-box').classList.remove('hidden');
+      document.getElementById('display-stu-info').textContent = `${currentStudent.id} ${currentStudent.name}（${res.studentGrade}年級）`;
+      document.getElementById('display-server-time').textContent = res.serverTime;
+
+      const grid = document.getElementById('domain-cards');
+      if (!res.portalList || res.portalList.length === 0) {
+        grid.innerHTML = `<div class="col-span-full text-center text-slate-400 py-8 bg-slate-800/50 rounded-xl">目前尚無排程中的補考科目</div>`;
+        return;
+      }
+
+      grid.innerHTML = '';
+      res.portalList.forEach(item => {
+        const card = document.createElement('div');
+        const hasSubjects = Array.isArray(item.subjects) && item.subjects.length > 0;
+        const canEnter = item.status === 'OPEN' && hasSubjects;
+
+        let badge = '<span class="px-2 py-0.5 rounded bg-slate-700 text-slate-400 text-xs font-bold">🔒 尚未開放</span>';
+        let btnText = '未開放 / 無法進入';
+        let resultHtml = '';
+
+        if (item.status === 'OPEN' && hasSubjects) {
+          badge = '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">🟢 進行中</span>';
+          btnText = '進入補考';
+        } else if (item.status === 'OPEN' && !hasSubjects) {
+          badge = '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-xs font-bold">⏳ 試卷準備中</span>';
+          btnText = '試卷尚未上傳';
+        } else if (item.status === 'SUBMITTED') {
+          const r = item.result;
+          if (r && r.isPass === '待人工批改') {
+            badge = '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-xs font-bold">⏳ 待人工批改</span>';
+            btnText = '已交卷（待老師登分）';
+            resultHtml = `
+              <div class="mt-2 p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 text-xs text-slate-300 space-y-1">
+                <p class="text-amber-300 font-bold">成績狀態：待老師批改紙本後公告</p>
+                <p class="text-[11px] text-slate-500">交卷時間：${escapeHtml(r.submittedAt)}</p>
+              </div>`;
+          } else if (r) {
+            const passed = r.isPass === '及格';
+            badge = passed
+              ? `<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">✅ 及格</span>`
+              : `<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-xs font-bold">❌ 不及格</span>`;
+            btnText = '已完成補考';
+            const subDetail = r.scores
+              ? Object.keys(r.scores).map(k => `${escapeHtml(k)} ${escapeHtml(r.scores[k])}`).join('、')
+              : '';
+            resultHtml = `
+              <div class="mt-2 p-2.5 rounded-lg bg-slate-950/70 border ${passed ? 'border-emerald-700/50' : 'border-rose-700/50'} text-xs space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-400">補考成績：</span>
+                  <span class="text-base font-black ${passed ? 'text-emerald-400' : 'text-rose-400'}">${escapeHtml(r.domainScore)} 分</span>
+                </div>
+                ${subDetail ? `<p class="text-[11px] text-slate-400">各科：${subDetail}</p>` : ''}
+                <p class="text-[11px] text-slate-500">交卷時間：${escapeHtml(r.submittedAt)}</p>
+              </div>`;
+          } else {
+            badge = '<span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 text-xs font-bold">✅ 已交卷</span>';
+            btnText = '已完成補考';
+          }
+        } else if (item.status === 'ENDED') {
+          badge = '<span class="px-2 py-0.5 rounded bg-slate-700 text-slate-400 text-xs font-bold">已結束</span>';
+          btnText = '補考時段已結束';
+        }
+
+        card.className = `p-4 rounded-2xl border ${canEnter ? 'bg-slate-800 border-amber-500/60' : 'bg-slate-900/60 border-slate-800'} flex flex-col justify-between gap-3`;
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-lg font-bold text-white">${escapeHtml(item.domain)}領域</h3>
+              ${badge}
+            </div>
+            <p class="text-xs text-slate-400">開放時段：${escapeHtml(item.startTimeStr)} ~ ${escapeHtml(item.endTimeStr)}</p>
+            ${resultHtml}
+          </div>
+          <button ${canEnter ? '' : 'disabled'} class="w-full py-2 rounded-xl text-sm font-bold ${canEnter ? 'bg-amber-500 text-slate-950 hover:bg-amber-400' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">
+            ${btnText}
+          </button>
+        `;
+        if (canEnter) {
+          card.querySelector('button').onclick = () => enterExamRoom(item);
+        }
+        grid.appendChild(card);
+      });
+    }
+
+    function logoutStudent() {
+      document.getElementById('student-portal-box').classList.add('hidden');
+      document.getElementById('exam-room-box').classList.add('hidden');
+      document.getElementById('exam-room-box').classList.remove('flex');
+      document.getElementById('student-login-box').classList.remove('hidden');
+      document.getElementById('exam-pdf-frame').src = 'about:blank';
+      activeExam = null;
+      isSubmittingExam = false;
+      if (timerInterval) clearInterval(timerInterval);
+    }
+
+    function enterExamRoom(item) {
+      if (!item.subjects || item.subjects.length === 0) {
+        showToast('此領域目前尚未上傳試卷，請洽監考老師。');
+        return;
+      }
+      activeExam = item;
+      activeSubjectIdx = 0;
+      isSubmittingExam = false;
+      answersState = {};
+      item.subjects.forEach(s => {
+        answersState[s.subject] = Array(s.totalQuestions).fill('');
+      });
+
+      // 嘗試還原 localStorage 作答草稿
+      const savedDraft = loadDraftFromLocal(item);
+      if (savedDraft) {
+        let restoredAny = false;
+        item.subjects.forEach(s => {
+          if (Array.isArray(savedDraft[s.subject]) && savedDraft[s.subject].length === s.totalQuestions) {
+            answersState[s.subject] = savedDraft[s.subject];
+            if (savedDraft[s.subject].some(Boolean)) restoredAny = true;
+          }
+        });
+        if (restoredAny) showToast('已自動還原您先前的作答暫存紀錄！', 3500);
+      }
+
+      document.getElementById('student-portal-box').classList.add('hidden');
+      document.getElementById('exam-room-box').classList.remove('hidden');
+      document.getElementById('exam-room-box').classList.add('flex');
+
+      const submitBtn = document.getElementById('btn-submit-exam');
+      submitBtn.disabled = false;
+      submitBtn.textContent = '繳交整份試卷';
+
+      // 產生動態浮水印（跳脫 XSS）
+      const wm = document.getElementById('pdf-watermark');
+      const wmText = escapeHtml(`${currentStudent.id} ${currentStudent.name} 補考專用`);
+      wm.innerHTML = Array(18).fill(`<span>${wmText}</span>`).join('');
+
+      renderExamTabs();
+      loadActiveSubject();
+      startExamTimer(item.remainingSec || 1800);
+    }
+
+    function renderExamTabs() {
+      const tabs = document.getElementById('exam-subject-tabs');
+      tabs.innerHTML = '';
+      activeExam.subjects.forEach((s, idx) => {
+        const done = answersState[s.subject].filter(x => x).length;
+        const btn = document.createElement('button');
+        btn.dataset.tabIdx = idx;
+        btn.className = `px-3 py-1.5 rounded-lg text-xs sm:text-sm border border-slate-600 ${idx === activeSubjectIdx ? 'tab-active' : 'bg-slate-900 text-slate-200'}`;
+        if (s.examMode === 'MANUAL') {
+          btn.textContent = `${s.subject} (紙本作答)`;
+        } else if (s.examMode === 'HYBRID') {
+          btn.textContent = `${s.subject} (${done}/${s.totalQuestions}+非選)`;
+        } else {
+          btn.textContent = `${s.subject} (${done}/${s.totalQuestions})`;
+        }
+        btn.onclick = () => {
+          if (activeSubjectIdx === idx) return;
+          activeSubjectIdx = idx;
+          renderExamTabs();
+          loadActiveSubject();
+        };
+        tabs.appendChild(btn);
+      });
+    }
+
+    // 僅在進入考場或切換科目頁籤時載入 PDF 與建構該科答題卡
+    function loadActiveSubject() {
+      const subj = activeExam.subjects[activeSubjectIdx];
+      document.getElementById('exam-pdf-frame').src = subj.previewUrl || 'about:blank';
+      document.getElementById('current-card-title').textContent = subj.examMode === 'MANUAL'
+        ? `【${subj.subject}】紙本作答說明`
+        : `【${subj.subject}】線上答題卡`;
+      updateCurrentCardProgress();
+
+      const list = document.getElementById('answer-card-list');
+      list.innerHTML = '';
+
+      if (subj.examMode === 'MANUAL') {
+        list.innerHTML = `
+          <div class="bg-sky-950/50 border border-sky-700/60 rounded-xl p-4 text-sm text-sky-100 space-y-3 leading-relaxed">
+            <p class="font-bold text-amber-400 text-base">📝 本科為非選擇題（紙本作答）</p>
+            <p>1. 請直接閱讀左側考卷題目，並將計算過程與答案寫在監考老師發放的<strong>實體答案卷</strong>上。</p>
+            <p>2. 寫完後請點擊右上角<strong>「繳交整份試卷」</strong>完成報到紀錄，並將實體答案卷交回給監考老師。</p>
+            <p class="text-xs text-sky-300/80">※ 成績將由任課老師批改紙本後於系統登記。</p>
+          </div>
+        `;
+        return;
+      }
+
+      if (subj.examMode === 'HYBRID') {
+        const notice = document.createElement('div');
+        notice.className = 'bg-amber-950/50 border border-amber-600/60 rounded-lg p-2.5 text-xs text-amber-200 mb-2';
+        notice.textContent = `📝 本科含非選擇題（配分 ${subj.manualMaxScore} 分），非選部分請作答於實體答案卷，選擇題請於下方畫卡。`;
+        list.appendChild(notice);
+      }
+
+      const ansArr = answersState[subj.subject];
+      for (let q = 0; q < subj.totalQuestions; q++) {
+        const row = document.createElement('div');
+        row.dataset.qRow = q;
+        row.className = 'flex items-center justify-between bg-slate-900/70 px-3 py-2 rounded-lg border border-slate-700/70';
+        const cur = ansArr[q];
+        row.innerHTML = `
+          <span class="q-num font-mono text-xs font-bold ${cur ? 'text-amber-400' : 'text-slate-400'} w-8">${q + 1}.</span>
+          <div class="flex gap-1.5">
+            ${['A', 'B', 'C', 'D'].map(opt => `
+              <button type="button" data-q="${q}" data-opt="${opt}"
+                class="option-btn w-10 h-9 rounded-lg border border-slate-600 text-sm font-bold ${cur === opt ? 'selected' : 'bg-slate-800 text-slate-200'}">
+                ${opt}
+              </button>
+            `).join('')}
+          </div>
+        `;
+        row.querySelectorAll('button').forEach(b => {
+          b.onclick = () => selectAnswer(q, b.dataset.opt, row);
+        });
+        list.appendChild(row);
+      }
+    }
+
+    // 點擊選項時局部更新 DOM（不重載 PDF，不重繪整張答題卡）
+    function selectAnswer(q, opt, rowEl) {
+      const subj = activeExam.subjects[activeSubjectIdx];
+      answersState[subj.subject][q] = opt;
+      saveDraftToLocal();
+
+      // 更新該題題號顏色與四顆按鈕樣式
+      const numSpan = rowEl.querySelector('.q-num');
+      numSpan.classList.remove('text-slate-400');
+      numSpan.classList.add('text-amber-400');
+
+      rowEl.querySelectorAll('.option-btn').forEach(btn => {
+        if (btn.dataset.opt === opt) {
+          btn.classList.add('selected');
+          btn.classList.remove('bg-slate-800', 'text-slate-200');
+        } else {
+          btn.classList.remove('selected');
+          btn.classList.add('bg-slate-800', 'text-slate-200');
+        }
+      });
+
+      // 更新答題進度與頁籤計數
+      updateCurrentCardProgress();
+      const tabBtn = document.querySelector(`#exam-subject-tabs button[data-tab-idx="${activeSubjectIdx}"]`);
+      if (tabBtn) {
+        const done = answersState[subj.subject].filter(x => x).length;
+        tabBtn.textContent = subj.examMode === 'HYBRID'
+          ? `${subj.subject} (${done}/${subj.totalQuestions}+非選)`
+          : `${subj.subject} (${done}/${subj.totalQuestions})`;
+      }
+    }
+
+    function updateCurrentCardProgress() {
+      const subj = activeExam.subjects[activeSubjectIdx];
+      if (subj.examMode === 'MANUAL') {
+        document.getElementById('current-card-progress').textContent = '紙本作答';
+        return;
+      }
+      const done = answersState[subj.subject].filter(x => x).length;
+      document.getElementById('current-card-progress').textContent = `已答 ${done} / ${subj.totalQuestions}`;
+    }
+
+    // 以真實結束時間戳計算剩餘秒數，避免平板休眠導致計時器變慢
+    function startExamTimer(seconds) {
+      if (timerInterval) clearInterval(timerInterval);
+      const endAt = Date.now() + Math.max(0, seconds) * 1000;
+      const el = document.getElementById('exam-timer');
+      const tick = () => {
+        const left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+        if (left <= 0) {
+          clearInterval(timerInterval);
+          el.textContent = '00:00';
+          submitFullDomainExam(true);
+          return;
+        }
+        const m = String(Math.floor(left / 60)).padStart(2, '0');
+        const s = String(left % 60).padStart(2, '0');
+        el.textContent = `${m}:${s}`;
+      };
+      tick();
+      timerInterval = setInterval(tick, 1000);
+    }
+
+    function submitFullDomainExam(isAuto = false) {
+      if (isSubmittingExam || !activeExam) return;
+
+      if (!isAuto) {
+        const missingList = [];
+        activeExam.subjects.forEach(s => {
+          if (s.examMode === 'MANUAL' || s.totalQuestions <= 0) return;
+          const empty = answersState[s.subject].filter(x => !x).length;
+          if (empty > 0) missingList.push(`${s.subject}缺${empty}題`);
+        });
+        const msg = missingList.length > 0
+          ? `您還有未作答的選擇題（${missingList.join('、')}），確定要現在交卷嗎？`
+          : '確定要繳交整份試卷嗎？（若有紙本答案卷，請一併交回監考老師）';
+        if (!confirm(msg)) return;
+      }
+
+      isSubmittingExam = true;
+      const btn = document.getElementById('btn-submit-exam');
+      btn.disabled = true;
+      btn.textContent = '交卷傳送中...';
+      if (timerInterval) clearInterval(timerInterval);
+
+      const payload = {
+        studentId: currentStudent.id,
+        studentName: currentStudent.name,
+        verifyCode: currentStudent.code,
+        grade: activeExam.grade,
+        domain: activeExam.domain,
+        semester: activeExam.semester,
+        answersBySubject: answersState
+      };
+
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => {
+            if (!res || !res.success) {
+              isSubmittingExam = false;
+              btn.disabled = false;
+              btn.textContent = '重新繳交試卷';
+              showToast('交卷未成功：' + (res ? res.message : '未知錯誤'), 5000);
+              return;
+            }
+            clearDraftFromLocal(activeExam);
+            if (res.hasPendingManual || res.isPass === '待人工批改') {
+              alert('交卷成功！本領域含非選擇題，請將實體答案卷交回監考老師，待老師批改並登記分數後即會完成計分。');
+            } else {
+              alert(`交卷成功！領域分數：${res.domainScore}（${res.isPass}）`);
+            }
+            logoutStudent();
+          })
+          .withFailureHandler(err => {
+            isSubmittingExam = false;
+            btn.disabled = false;
+            btn.textContent = '重新繳交試卷';
+            showToast('網路交卷失敗，請再點擊「重新繳交試卷」：' + err.message, 6000);
+          })
+          .submitStudentExam(payload);
+      } else {
+        clearDraftFromLocal(activeExam);
+        showToast('【本機預覽模式】交卷成功！');
+        logoutStudent();
+      }
+    }
+
+    // ==================== 後台管理員（白名單 + 預設密碼強制更改） ====================
+    function renderAdminState() {
+      const loginBox = document.getElementById('admin-login-box');
+      const forceBox = document.getElementById('admin-force-pwd-box');
+      const dashBox = document.getElementById('admin-dashboard-box');
+
+      if (!adminToken) {
+        loginBox.classList.remove('hidden');
+        forceBox.classList.add('hidden');
+        dashBox.classList.add('hidden');
+      } else if (adminMustChangePwd) {
+        loginBox.classList.add('hidden');
+        forceBox.classList.remove('hidden');
+        dashBox.classList.add('hidden');
+      } else {
+        loginBox.classList.add('hidden');
+        forceBox.classList.add('hidden');
+        dashBox.classList.remove('hidden');
+        refreshAdminData();
+      }
+    }
+
+    function handleAdminLogin() {
+      const email = document.getElementById('admin-login-email').value.trim();
+      const pwd = document.getElementById('admin-login-pwd').value;
+      const errBox = document.getElementById('admin-login-error');
+      errBox.classList.add('hidden');
+
+      if (!email || !pwd) {
+        errBox.textContent = '請輸入白名單管理員 Email 與密碼。';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      const btn = document.getElementById('btn-admin-login');
+      btn.disabled = true;
+      btn.textContent = '驗證中...';
+
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => {
+            btn.disabled = false;
+            btn.textContent = '登入教務管理後臺';
+            if (!res || !res.success) {
+              errBox.textContent = (res && res.message) ? res.message : '登入失敗。';
+              errBox.classList.remove('hidden');
+              return;
+            }
+            adminToken = res.token;
+            adminMustChangePwd = !!res.mustChangePassword;
+            sessionStorage.setItem('ngjh_admin_token', adminToken);
+            sessionStorage.setItem('ngjh_admin_must_chg', String(adminMustChangePwd));
+            document.getElementById('admin-login-pwd').value = '';
+            if (adminMustChangePwd) {
+              document.getElementById('force-old-pwd').value = pwd;
+            }
+            showToast(res.message, 4000);
+            renderAdminState();
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false;
+            btn.textContent = '登入教務管理後臺';
+            errBox.textContent = '登入錯誤：' + err.message;
+            errBox.classList.remove('hidden');
+          })
+          .adminLogin(email, pwd);
+      } else {
+        btn.disabled = false;
+        btn.textContent = '登入教務管理後臺';
+        adminToken = 'preview-token';
+        adminMustChangePwd = (pwd === '000000');
+        renderAdminState();
+      }
+    }
+
+    function handleForcePasswordChange() {
+      const oldPwd = document.getElementById('force-old-pwd').value;
+      const newPwd = document.getElementById('force-new-pwd').value.trim();
+      const newPwd2 = document.getElementById('force-new-pwd2').value.trim();
+      const errBox = document.getElementById('force-pwd-error');
+      errBox.classList.add('hidden');
+
+      if (newPwd.length < 6) {
+        errBox.textContent = '新密碼長度至少需要 6 碼。';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      if (newPwd !== newPwd2) {
+        errBox.textContent = '兩次輸入的新密碼不一致。';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      const btn = document.getElementById('btn-force-pwd');
+      btn.disabled = true;
+      btn.textContent = '更新中...';
+
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => {
+            btn.disabled = false;
+            btn.textContent = '確認更改密碼並進入後臺';
+            if (!res || !res.success) {
+              errBox.textContent = (res && res.message) ? res.message : '更新失敗。';
+              errBox.classList.remove('hidden');
+              return;
+            }
+            adminMustChangePwd = false;
+            sessionStorage.setItem('ngjh_admin_must_chg', 'false');
+            document.getElementById('force-old-pwd').value = '';
+            document.getElementById('force-new-pwd').value = '';
+            document.getElementById('force-new-pwd2').value = '';
+            showToast(res.message, 4000);
+            renderAdminState();
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false;
+            btn.textContent = '確認更改密碼並進入後臺';
+            errBox.textContent = err.message;
+            errBox.classList.remove('hidden');
+          })
+          .changeAdminPassword(adminToken, oldPwd, newPwd);
+      } else {
+        btn.disabled = false;
+        btn.textContent = '確認更改密碼並進入後臺';
+        adminMustChangePwd = false;
+        showToast('【本機預覽模式】密碼已更新！');
+        renderAdminState();
+      }
+    }
+
+    function handleNormalPasswordChange() {
+      const oldPwd = document.getElementById('chg-old-pwd').value;
+      const newPwd = document.getElementById('chg-new-pwd').value.trim();
+      const newPwd2 = document.getElementById('chg-new-pwd2').value.trim();
+      if (newPwd.length < 6) return showToast('新密碼至少需要 6 碼！');
+      if (newPwd !== newPwd2) return showToast('兩次輸入的新密碼不一致！');
+
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => {
+            showToast(res.message, 4000);
+            if (res.success) {
+              document.getElementById('chg-old-pwd').value = '';
+              document.getElementById('chg-new-pwd').value = '';
+              document.getElementById('chg-new-pwd2').value = '';
+            }
+          })
+          .withFailureHandler(err => handleAdminAuthError(err))
+          .changeAdminPassword(adminToken, oldPwd, newPwd);
+      }
+    }
+
+    function handleUpdateTeacherPasscode() {
+      const code = document.getElementById('admin-teacher-passcode').value.trim();
+      if (code.length < 4) return showToast('教師上傳通行碼至少需要 4 碼！');
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => showToast(res.message, 4000))
+          .withFailureHandler(err => handleAdminAuthError(err))
+          .updateTeacherPasscode(adminToken, code);
+      }
+    }
+
+    function handleAdminLogout() {
+      const oldToken = adminToken;
+      adminToken = '';
+      adminMustChangePwd = false;
+      sessionStorage.removeItem('ngjh_admin_token');
+      sessionStorage.removeItem('ngjh_admin_must_chg');
+      if (oldToken && typeof google !== 'undefined' && google.script) {
+        google.script.run.adminLogout(oldToken);
+      }
+      renderAdminState();
+    }
+
+    function handleAdminAuthError(err) {
+      const msg = (err && err.message) ? err.message : String(err);
+      if (msg.includes('MUST_CHANGE_PASSWORD')) {
+        adminMustChangePwd = true;
+        sessionStorage.setItem('ngjh_admin_must_chg', 'true');
+        renderAdminState();
+        return;
+      }
+      if (msg.includes('過期') || msg.includes('先登入') || msg.includes('白名單')) {
+        handleAdminLogout();
+      }
+      showToast('後臺提示：' + msg, 4500);
+    }
+
+    function toggleAdminSettings() {
+      document.getElementById('admin-settings-panel').classList.toggle('hidden');
+    }
+
+    function loadScheduleToForm(idx) {
+      const s = cachedSchedules[idx];
+      if (!s) return;
+      document.getElementById('a-semester').value = s.semester;
+      document.getElementById('a-grade').value = s.grade;
+      document.getElementById('a-domain').value = s.domain;
+      document.getElementById('a-start').value = s.startTime;
+      document.getElementById('a-end').value = s.endTime;
+      document.getElementById('a-force').value = s.forceStatus;
+      showToast(`已載入 ${s.grade}年級【${s.domain}】排程設定`);
+    }
+
+    function refreshAdminData() {
+      if (!adminToken) return;
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => {
+            document.getElementById('admin-current-email').textContent = res.adminEmail || '';
+            document.getElementById('admin-teacher-passcode').value = res.teacherPasscode || '';
+            document.getElementById('stat-exams').textContent = res.totalExamsUploaded;
+            document.getElementById('stat-subs').textContent = res.totalSubmissions;
+            document.getElementById('stat-roster').textContent = res.totalRosterStudents;
+            document.getElementById('stat-pending-manual').textContent = res.pendingManualCount ?? 0;
+
+            cachedSchedules = res.schedules || [];
+            const tbody = document.getElementById('admin-schedule-tbody');
+            tbody.innerHTML = cachedSchedules.length === 0
+              ? '<tr><td colspan="6" class="p-4 text-center text-slate-500">尚無排程設定</td></tr>'
+              : cachedSchedules.map((s, idx) => `
+                <tr onclick="loadScheduleToForm(${idx})" class="hover:bg-slate-800/80 cursor-pointer transition">
+                  <td class="p-2.5">${escapeHtml(s.semester)}</td>
+                  <td class="p-2.5">${escapeHtml(s.grade)} 年級</td>
+                  <td class="p-2.5 font-bold text-amber-400">${escapeHtml(s.domain)}</td>
+                  <td class="p-2.5">${escapeHtml((s.startTime || '').replace('T', ' '))}</td>
+                  <td class="p-2.5">${escapeHtml((s.endTime || '').replace('T', ' '))}</td>
+                  <td class="p-2.5">${escapeHtml(s.forceStatus)}</td>
+                </tr>
+              `).join('');
+
+            const examsTbody = document.getElementById('admin-exams-tbody');
+            const exams = res.uploadedExams || [];
+            examsTbody.innerHTML = exams.length === 0
+              ? '<tr><td colspan="7" class="p-4 text-center text-slate-500">尚無已上傳試卷</td></tr>'
+              : exams.map(ex => {
+                const modeTag = ex.examMode === 'MANUAL'
+                  ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] ml-1">純非選</span>'
+                  : (ex.examMode === 'HYBRID'
+                    ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] ml-1">混合(非選${escapeHtml(ex.manualMaxScore)}分)</span>`
+                    : '');
+                return `
+                <tr>
+                  <td class="p-2.5">${escapeHtml(ex.semester)}</td>
+                  <td class="p-2.5">${escapeHtml(ex.grade)} 年級</td>
+                  <td class="p-2.5">${escapeHtml(ex.domain)}</td>
+                  <td class="p-2.5 font-bold text-amber-400">${escapeHtml(ex.subject)}${modeTag}</td>
+                  <td class="p-2.5">${ex.examMode === 'MANUAL' ? '紙本作答' : escapeHtml(ex.totalQuestions) + ' 題'}</td>
+                  <td class="p-2.5 text-slate-400">${escapeHtml(ex.uploader)}</td>
+                  <td class="p-2.5 text-slate-400">${escapeHtml(ex.updatedAt)}</td>
+                </tr>
+              `;
+              }).join('');
+
+            const rosterTbody = document.getElementById('admin-roster-tbody');
+            const rosterList = res.rosterPreview || [];
+            rosterTbody.innerHTML = rosterList.length === 0
+              ? '<tr><td colspan="5" class="p-4 text-center text-slate-500">尚未匯入補考名單</td></tr>'
+              : rosterList.map(r => `
+                <tr>
+                  <td class="p-2 font-mono">${escapeHtml(r.studentId)}</td>
+                  <td class="p-2 font-bold text-slate-200">${escapeHtml(r.studentName)}</td>
+                  <td class="p-2">${escapeHtml(r.grade)} 年級</td>
+                  <td class="p-2 text-amber-300">${escapeHtml(r.domains || '全部領域')}</td>
+                  <td class="p-2">${r.hasCode ? '<span class="text-emerald-400">已設定</span>' : '<span class="text-rose-400">未設定</span>'}</td>
+                </tr>
+              `).join('');
+
+            cachedAdminGrades = res.gradeRecords || [];
+            renderAdminGradesTable();
+          })
+          .withFailureHandler(err => handleAdminAuthError(err))
+          .getAdminDashboardData(adminToken);
+      }
+    }
+
+    // ==================== 後臺：成績總覽篩選與匯出 Excel / CSV ====================
+    function getFilteredAdminGrades() {
+      const g = document.getElementById('ag-filter-grade').value;
+      const d = document.getElementById('ag-filter-domain').value;
+      const st = document.getElementById('ag-filter-status').value;
+      const q = document.getElementById('ag-filter-search').value.trim().toLowerCase();
+
+      return cachedAdminGrades.filter(r => {
+        if (g && r.grade !== g) return false;
+        if (d && r.domain !== d) return false;
+        if (st && r.isPass !== st) return false;
+        if (q && !r.studentId.toLowerCase().includes(q) && !r.studentName.toLowerCase().includes(q)) return false;
+        return true;
+      });
+    }
+
+    function renderAdminGradesTable() {
+      const list = getFilteredAdminGrades();
+      document.getElementById('admin-grades-count').textContent = `顯示 ${list.length} / 共 ${cachedAdminGrades.length} 筆紀錄`;
+      const tbody = document.getElementById('admin-grades-tbody');
+      if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" class="p-4 text-center text-slate-500">尚無符合條件的補考成績紀錄</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = list.map(r => {
+        const badge = r.isPass === '及格'
+          ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">及格</span>'
+          : (r.isPass === '待人工批改'
+            ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">待人工批改</span>'
+            : '<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold">不及格</span>');
+        return `
+          <tr class="hover:bg-slate-800/50">
+            <td class="p-2">${escapeHtml(r.semester)}</td>
+            <td class="p-2 font-mono">${escapeHtml(r.studentId)}</td>
+            <td class="p-2 font-bold text-slate-100">${escapeHtml(r.studentName)}</td>
+            <td class="p-2">${escapeHtml(r.grade)} 年級</td>
+            <td class="p-2 text-amber-300">${escapeHtml(r.domain)}</td>
+            <td class="p-2 text-slate-300">${escapeHtml(r.scoresSummary)}</td>
+            <td class="p-2 font-bold text-white">${escapeHtml(r.domainScore)}</td>
+            <td class="p-2">${badge}</td>
+            <td class="p-2 text-slate-400">${escapeHtml(r.submittedAt)}</td>
+            <td class="p-2 text-slate-400">${escapeHtml(r.note)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function exportAdminGrades(format) {
+      const list = getFilteredAdminGrades();
+      if (list.length === 0) {
+        showToast('目前沒有可匯出的成績紀錄！');
+        return;
+      }
+      const rows = list.map(r => ({
+        '學期': r.semester,
+        '班級座號': r.studentId,
+        '姓名': r.studentName,
+        '年級': r.grade,
+        '領域': r.domain,
+        '各科分數': r.scoresSummary,
+        '領域總分': r.domainScore,
+        '是否及格': r.isPass,
+        '繳交時間': r.submittedAt,
+        '備註': r.note
+      }));
+
+      const today = new Date().toISOString().slice(0, 10);
+      if (format === 'xlsx') {
+        const ws = XLSX.utils.json_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, '補考成績');
+        XLSX.writeFile(wb, `南崗國中補考成績_${today}.xlsx`);
+      } else {
+        const headers = Object.keys(rows[0]);
+        const csvLines = [
+          headers.join(','),
+          ...rows.map(obj => headers.map(h => `"${String(obj[h] ?? '').replace(/"/g, '""')}"`).join(','))
+        ];
+        const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `南崗國中補考成績_${today}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+      showToast(`已匯出 ${list.length} 筆成績紀錄！`);
+    }
+
+    // ==================== 後臺：補考名單上傳與解析 ====================
+    function toggleRosterViewer() {
+      document.getElementById('roster-current-viewer').classList.toggle('hidden');
+    }
+
+    function downloadRosterTemplate() {
+      const bom = '\uFEFF';
+      const csv = [
+        '班級座號,姓名,年級,需補考領域(逗號分隔),個人驗證碼',
+        '70105,王小明,7,"語文,數學",A123456',
+        '80212,陳小華,8,"自然,社會",B234567'
+      ].join('\r\n');
+      const blob = new Blob([bom + csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '南崗國中補考名單範本.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function handleRosterFileSelect(event) {
+      const file = event.target.files[0];
+      const previewBox = document.getElementById('roster-upload-preview');
+      parsedRosterRows = [];
+      if (!file) {
+        previewBox.classList.add('hidden');
+        return;
+      }
+
+      const isCsv = file.name.toLowerCase().endsWith('.csv');
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const buffer = e.target.result;
+          let workbook;
+          if (isCsv) {
+            // 自動判斷 UTF-8 或 Windows Excel 常見的 Big5 編碼
+            let text;
+            try {
+              text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+            } catch (_) {
+              text = new TextDecoder('big5').decode(buffer);
+            }
+            workbook = XLSX.read(text, { type: 'string', raw: true });
+          } else {
+            workbook = XLSX.read(new Uint8Array(buffer), { type: 'array', raw: false });
+          }
+
+          const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+          const rawRows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '', raw: false });
+          parseRosterMatrix(rawRows);
+        } catch (err) {
+          previewBox.classList.add('hidden');
+          showToast('檔案解析失敗，請確認格式為標準 Excel 或 CSV：' + err.message, 5000);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function parseRosterMatrix(matrix) {
+      const previewBox = document.getElementById('roster-upload-preview');
+      if (!matrix || matrix.length === 0) {
+        previewBox.classList.add('hidden');
+        showToast('檔案內容為空！');
+        return;
+      }
+
+      // 偵測標題列欄位索引（支援微調欄名）
+      let startRow = 0;
+      let idxId = 0, idxName = 1, idxGrade = 2, idxDomains = 3, idxCode = 4;
+      const firstRowStr = matrix[0].map(c => String(c || '').trim());
+      const hasHeader = firstRowStr.some(h => /座號|姓名|驗證碼|學號/.test(h));
+      if (hasHeader) {
+        startRow = 1;
+        const findIdx = (regex, fallback) => {
+          const found = firstRowStr.findIndex(h => regex.test(h));
+          return found >= 0 ? found : fallback;
+        };
+        idxId = findIdx(/班級座號|座號|學號/, 0);
+        idxName = findIdx(/姓名/, 1);
+        idxGrade = findIdx(/年級/, 2);
+        idxDomains = findIdx(/領域|科目/, 3);
+        idxCode = findIdx(/驗證碼|密碼/, 4);
+      }
+
+      const valid = [];
+      let invalidCount = 0;
+      for (let i = startRow; i < matrix.length; i++) {
+        const row = matrix[i];
+        if (!row || row.every(c => !String(c || '').trim())) continue;
+        const studentId = String(row[idxId] || '').trim();
+        const studentName = String(row[idxName] || '').trim();
+        const grade = String(row[idxGrade] || '').trim() || (studentId ? studentId.charAt(0) : '');
+        const domains = String(row[idxDomains] || '').trim();
+        const verifyCode = String(row[idxCode] || '').trim();
+
+        if (/^[789]\d{4}$/.test(studentId) && studentName && verifyCode) {
+          valid.push({ studentId, studentName, grade, domains, verifyCode });
+        } else {
+          invalidCount++;
+        }
+      }
+
+      parsedRosterRows = valid;
+      if (valid.length === 0) {
+        previewBox.classList.add('hidden');
+        showToast('未解析到有效學生資料，請確認須包含「5碼班級座號、姓名、個人驗證碼」。', 5000);
+        return;
+      }
+
+      document.getElementById('roster-preview-summary').textContent =
+        `已解析 ${valid.length} 筆有效名單` + (invalidCount > 0 ? `（另略過 ${invalidCount} 筆格式不符列）` : '') + '，以下為前 5 筆預覽：';
+
+      document.getElementById('roster-preview-tbody').innerHTML = valid.slice(0, 5).map(r => `
+        <tr>
+          <td class="py-1 px-2 font-mono">${escapeHtml(r.studentId)}</td>
+          <td class="py-1 px-2">${escapeHtml(r.studentName)}</td>
+          <td class="py-1 px-2">${escapeHtml(r.grade)}</td>
+          <td class="py-1 px-2 text-amber-300">${escapeHtml(r.domains || '全部領域')}</td>
+          <td class="py-1 px-2 font-mono text-slate-400">${escapeHtml(r.verifyCode)}</td>
+        </tr>
+      `).join('');
+
+      previewBox.classList.remove('hidden');
+    }
+
+    function submitRosterUpload() {
+      if (!parsedRosterRows.length) {
+        showToast('請先選擇並解析有效的補考名單檔案！');
+        return;
+      }
+      const mode = document.getElementById('admin-roster-mode').value;
+      const modeLabel = mode === 'replace' ? '覆蓋清空舊名單並匯入' : '依班級座號附加／更新';
+      if (!confirm(`確定要「${modeLabel}」共 ${parsedRosterRows.length} 筆補考名單嗎？`)) return;
+
+      const btn = document.getElementById('btn-upload-roster');
+      btn.disabled = true;
+      btn.textContent = '匯入寫入中...';
+
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => {
+            btn.disabled = false;
+            btn.textContent = '確認匯入補考名單';
+            showToast(res.message, 4500);
+            if (res.success) {
+              parsedRosterRows = [];
+              document.getElementById('admin-roster-file').value = '';
+              document.getElementById('roster-upload-preview').classList.add('hidden');
+              refreshAdminData();
+            }
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false;
+            btn.textContent = '確認匯入補考名單';
+            handleAdminAuthError(err);
+          })
+          .uploadRosterData(adminToken, { rows: parsedRosterRows, mode });
+      } else {
+        btn.disabled = false;
+        btn.textContent = '確認匯入補考名單';
+        showToast(`【本機預覽模式】已驗證 ${parsedRosterRows.length} 筆名單！`);
+      }
+    }
+
+    function saveSchedule() {
+      const payload = {
+        semester: document.getElementById('a-semester').value.trim(),
+        grade: document.getElementById('a-grade').value,
+        domain: document.getElementById('a-domain').value,
+        startTime: document.getElementById('a-start').value,
+        endTime: document.getElementById('a-end').value,
+        forceStatus: document.getElementById('a-force').value
+      };
+      const btn = document.getElementById('btn-save-schedule');
+      btn.disabled = true;
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => {
+            btn.disabled = false;
+            showToast(res.message, 4000);
+            if (res.success) refreshAdminData();
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false;
+            handleAdminAuthError(err);
+          })
+          .updateSchedule(adminToken, payload);
+      } else {
+        btn.disabled = false;
+        showToast('【本機預覽模式】排程已驗證！');
+      }
+    }
+
+    function triggerBatchRecalc() {
+      if (!confirm('確定要依據「試卷與解答」工作表的最新答案，批次重算所有學生的補考成績嗎？')) return;
+      const btn = document.getElementById('btn-recalc');
+      btn.disabled = true;
+      btn.textContent = '重算中...';
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run
+          .withSuccessHandler(res => {
+            btn.disabled = false;
+            btn.textContent = '🔄 一鍵批次重算全部成績';
+            showToast(res.message, 4500);
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false;
+            btn.textContent = '🔄 一鍵批次重算全部成績';
+            handleAdminAuthError(err);
+          })
+          .batchRecalculateScores(adminToken);
+      } else {
+        btn.disabled = false;
+        btn.textContent = '🔄 一鍵批次重算全部成績';
+        showToast('【本機預覽模式】批次重算已觸發！');
+      }
+    }
+
+    // 初始化
+    window.addEventListener('DOMContentLoaded', () => {
+      updateTeacherSubjects();
+      generateAnswerGrid();
+      detectInitialUser();
+    });
+  </script>
+</body>
+</html>
